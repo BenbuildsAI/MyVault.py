@@ -5,6 +5,8 @@ MyVault is a basic password log that runs in Terminal. Narrowing down the amount
 <img width="855" height="470" alt="Screenshot 2026-11-27 at 1 15 51 PM" src="https://github.com/user-attachments/assets/4ac83116-98ea-4f16-8715-bf5e0f707cc1" />
 
 
+
+
 #Install and setup:
 
 1. Install dependencies
