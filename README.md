@@ -7,7 +7,7 @@ MyVault is a basic password log that runs in Terminal. Narrowing down the amount
 
 
 
-#Install and setup:
+# Install and setup:
 
 1. Install dependencies
 ```bash
@@ -38,6 +38,6 @@ MyVault
 
 From that point on, entering "MyVault" into terminal will run the program, and your passwords will be saved
 
-##Note:
+## Note:
 
 1. This keeps track of all your passwords, except one. The one you need to get into your Vault. So ensure you can remember that one.
