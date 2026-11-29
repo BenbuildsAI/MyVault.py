@@ -45,3 +45,7 @@ From that point on, entering "MyVault" into terminal will run the program, and y
 
 1. This keeps track of all your passwords, except one. The one you need to get into your Vault. So ensure you can remember that one.
 2. When the .py folder is in downloads, thats when you run the terminal commands. Terminal must also be reading the Downloads folder to run the program. (the first command will switch which folder it is looking at to downloads.)
+
+#Important:
+If you forget your password to get into your vault, your out of luck. There is no way to reset your password without it.
+I am currently working on a few ways to fix this.
