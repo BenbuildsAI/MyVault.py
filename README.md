@@ -39,7 +39,7 @@ source ~/.zshrc
 MyVault
 ```
 
-From that point on, entering "MyVault" into terminal will run the program, and your passwords will be saved
+Commands 3 and 4 won't print anything. 
 
 ## Note:
 
