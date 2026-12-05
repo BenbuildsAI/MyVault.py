@@ -21,7 +21,7 @@ python3 -m pip install "textual==1.0.0" "cryptography>=44,<47"
 3. Register the "MyVault" command - once
 
 ```bash
-printf '\nMyVault() { python3 "%s/MyVault.py" "$@"; }\n' "$PWD" >> ~/.zshrc![Uploading Screenshot 2026-11-27 at 1.15.51 PM.png…]()
+printf '\nMyVault() { python3 "%s/MyVault.py" "$@"; }\n' "$PWD" >> ~/.zshrc
 
 ```
 
