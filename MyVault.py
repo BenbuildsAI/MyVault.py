@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import secrets
 import string
+import subprocess
 import tempfile
 import time
 
@@ -69,6 +70,22 @@ class Store:
                 os.unlink(temp)
         self.entries = entries
 
+    def change_password(self, current, new):
+        if self.cipher is None:
+            raise ValueError('Unlock the vault first.')
+        if len(new) < 12:
+            raise ValueError('Use at least 12 characters for the new password.')
+        if current == new:
+            raise ValueError('Choose a different new password.')
+        replacement = Store(self.path)
+        replacement.open(current)
+        replacement.salt = os.urandom(16)
+        replacement.cipher = self.derive(new, replacement.salt)
+        replacement.save(replacement.entries)
+        # Only change the active session key after the atomic save succeeds.
+        self.cipher, self.salt = replacement.cipher, replacement.salt
+        self.entries = replacement.entries
+
     def lock(self):
         self.entries = []
         self.cipher = self.salt = None
@@ -85,6 +102,70 @@ class Confirm(ModalScreen):
 
     def on_button_pressed(self, event):
         self.dismiss(event.button.id == 'confirm-delete')
+
+
+class ChangePassword(ModalScreen):
+    BINDINGS = [('escape', 'cancel', 'Cancel')]
+
+    def compose(self):
+        with VerticalScroll(id='password-box'):
+            yield Static('Change master password', classes='section-title')
+            yield Input(placeholder='Current master password', password=True, id='current-master')
+            yield Input(placeholder='New master password (12+ characters)', password=True, id='new-master')
+            yield Input(placeholder='Confirm new master password', password=True, id='repeat-master')
+            yield Static('Saved entries stay intact. Remember your new password; there is no reset.', classes='muted')
+            yield Static('', id='change-error', markup=False)
+            with Horizontal(classes='buttons'):
+                yield Button('Cancel', id='cancel-change')
+                yield Button('Change password', id='apply-change', variant='primary')
+
+    def on_mount(self):
+        self.query_one('#current-master', Input).focus()
+
+    def clear_fields(self):
+        for field in self.query(Input):
+            field.value = ''
+
+    def action_cancel(self):
+        self.clear_fields()
+        self.dismiss()
+
+    def on_input_changed(self):
+        self.app.touch()
+
+    def on_input_submitted(self):
+        self.apply_change()
+
+    def on_button_pressed(self, event):
+        event.stop()
+        self.app.touch()
+        if event.button.id == 'cancel-change':
+            self.action_cancel()
+        elif event.button.id == 'apply-change':
+            self.apply_change()
+
+    def apply_change(self):
+        self.app.touch()
+        current = self.query_one('#current-master', Input).value
+        new = self.query_one('#new-master', Input).value
+        error = self.query_one('#change-error', Static)
+        if new != self.query_one('#repeat-master', Input).value:
+            error.update('The new passwords do not match.')
+            return
+        try:
+            self.app.store.change_password(current, new)
+        except InvalidToken:
+            error.update('Current password is incorrect, or the vault is damaged.')
+            return
+        except ValueError as exc:
+            error.update(str(exc))
+            return
+        except (OSError, KeyError, TypeError, AttributeError):
+            error.update('Could not update the vault. Your password was not changed.')
+            return
+        self.clear_fields()
+        self.dismiss()
+        self.app.notify('Master password changed. Use the new password next time.')
 
 
 class Login(Screen):
@@ -153,6 +234,7 @@ class VaultScreen(Screen):
                 yield ListView(id='entries')
                 yield Button('+ New entry', id='new', variant='primary')
                 yield Button('Lock vault', id='lock')
+                yield Button('Change password', id='change-password', disabled=self.app.demo)
             with VerticalScroll(id='editor'):
                 yield Static('Your private notebook', id='editor-title', classes='section-title', markup=False)
                 yield Static('Select an entry or create one. Save applies your changes.', classes='muted')
@@ -165,6 +247,9 @@ class VaultScreen(Screen):
                 with Horizontal(classes='buttons'):
                     yield Button('Reveal for 10s', id='reveal')
                     yield Button('Generate password', id='generate')
+                with Horizontal(classes='buttons'):
+                    yield Button('Copy password', id='copy-password')
+                    yield Button('Copy username', id='copy-username')
                 yield Label('NOTES')
                 yield TextArea(id='notes')
                 with Horizontal(classes='buttons'):
@@ -240,6 +325,23 @@ class VaultScreen(Screen):
             self.query_one('#name', Input).focus()
         elif action == 'lock':
             self.app.action_lock()
+        elif action == 'change-password' and not self.app.demo:
+            self.hide_password()
+            self.app.push_screen(ChangePassword())
+        elif action in ('copy-password', 'copy-username'):
+            field = action.removeprefix('copy-')
+            value = self.query_one('#' + field, Input).value
+            if not value:
+                self.notify('There is no ' + field + ' to copy.', severity='warning')
+                return
+            try:
+                subprocess.run(['/usr/bin/pbcopy'], input=value.encode('utf-8'),
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               check=True, timeout=2)
+            except (OSError, subprocess.SubprocessError):
+                self.notify('Could not access the Mac clipboard. Please try again.', severity='error')
+                return
+            self.notify(field.capitalize() + ' copied. Paste with Command+V.')
         elif action == 'reveal':
             self.hide_password()
             self.query_one('#password', Input).password = False
@@ -302,6 +404,9 @@ class MyVault(App):
     .buttons { height: 3; margin-bottom: 1; }
     #notes { height: 7; background: #0b1420; border: round #294457; margin-bottom: 1; }
     Confirm { align: center middle; background: #000000 65%; }
+    ChangePassword { align: center middle; background: #000000 65%; }
+    #password-box { width: 64; max-width: 100%; height: auto; max-height: 100%; background: #121e2d; padding: 1 2; border: round #70e1c5; }
+    #change-error { color: #ffadad; height: auto; min-height: 1; }
     #confirm-box { width: 54; height: auto; background: #121e2d; padding: 2; border: round #70e1c5; }
     '''
 
@@ -342,10 +447,46 @@ class MyVault(App):
             return
         if isinstance(self.screen, Login):
             return
-        if isinstance(self.screen, Confirm):
+        if isinstance(self.screen, ChangePassword):
+            self.screen.clear_fields()
+        if isinstance(self.screen, (Confirm, ChangePassword)):
             self.pop_screen()
         self.store.lock()
         self.switch_screen(Login())
+
+
+
+def _run_myvault_terminal(app):
+    """Release the vault lock even if the terminal disappears unexpectedly."""
+    import select
+    import sys
+    import threading
+
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        print('Open MyVault from an interactive terminal.')
+        return
+
+    stopped = threading.Event()
+    poller = select.poll()
+    disconnected = select.POLLHUP | select.POLLERR | select.POLLNVAL
+    # Watch for disconnection only. Do not consume keyboard input.
+    poller.register(sys.stdin.fileno(), disconnected)
+
+    def watch_terminal():
+        while not stopped.is_set():
+            if any(flags & disconnected for _, flags in poller.poll(250)):
+                # A disconnected terminal cannot be restored by Textual. Exit
+                # without terminal cleanup, releasing flock through the OS.
+                # Saved entries already use encrypted, atomic file replacement.
+                os._exit(0)
+
+    watcher = threading.Thread(target=watch_terminal, name='myvault-terminal-watch', daemon=True)
+    watcher.start()
+    try:
+        app.run()
+    finally:
+        stopped.set()
+        watcher.join(timeout=1)
 
 
 def main():
@@ -354,7 +495,7 @@ def main():
     args = parser.parse_args()
     path = Path.home() / 'Library' / 'Application Support' / 'MyVault' / 'passwords.vault'
     if args.demo:
-        MyVault(path, demo=True).run()
+        _run_myvault_terminal(MyVault(path, demo=True))
         return
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with open(path.parent / '.session.lock', 'a') as lock:
@@ -364,7 +505,7 @@ def main():
         except BlockingIOError:
             print('MyVault is already open. Close its other window first.')
             return
-        MyVault(path).run()
+        _run_myvault_terminal(MyVault(path))
 
 
 if __name__ == '__main__':
